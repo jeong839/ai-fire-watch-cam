@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0b0f19" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>FireWatch 360 · AI IoT 화재 감시 홈캠</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 상단 헤더 -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot" id="brandDot"></span>
+        <div>
+          <h1>FireWatch 360</h1>
+          <p class="subtitle" id="connectionSubtitle">데모 시뮬레이션 모드</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="chip-btn" id="modeToggleBtn" title="실기기 / 데모 전환">데모 모드</button>
+        <button class="icon-btn" id="openSettingsBtn" aria-label="설정 열기">⚙️</button>
+      </div>
+    </header>
+
+    <!-- 화재 상태 배너 -->
+    <section class="status-banner normal" id="statusBanner">
+      <div class="status-left">
+        <span class="status-badge" id="statusBadge">정상 감시 중</span>
+        <span class="status-text" id="statusText">모든 센서 정상 · 사각지대 순찰 대기</span>
+      </div>
+      <button class="banner-mute-btn hidden" id="bannerMuteBtn">경보 해제</button>
+    </section>
+
+    <!-- 실시간 카메라 뷰어 -->
+    <section class="camera-card">
+      <div class="camera-viewport" id="cameraViewport">
+        <img id="esp32Stream" class="stream-img hidden" alt="ESP32-CAM 실시간 영상" />
+        <canvas id="demoCanvas" class="demo-canvas" width="640" height="360"></canvas>
+
+        <!-- HUD 오버레이 -->
+        <div class="hud-top">
+          <span class="live-pill" id="livePill"><span class="live-dot"></span>DEMO LIVE</span>
+          <span class="hud-time" id="hudTime">--:--:--</span>
+        </div>
+        <div class="hud-bottom">
+          <span class="hud-angle" id="hudAngle">PAN 180° · TILT 90°</span>
+          <span class="hud-ai" id="hudAiLabel">AI 감지: 정상</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 360도 회전 조종 패드 -->
+    <section class="panel control-panel">
+      <div class="panel-header">
+        <div>
+          <h2>360° 카메라 방향 제어</h2>
+          <p class="panel-desc">전선 꼬임 방지를 위해 좌우 0°~360° 왕복 제한 적용</p>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="patrolToggle" />
+          <span class="slider"></span>
+          <span class="switch-label">자동 순찰</span>
+        </label>
+      </div>
+
+      <div class="control-body">
+        <!-- 원형 방향 패드 -->
+        <div class="dpad">
+          <button class="dpad-btn up" data-dir="up" aria-label="위로">▲</button>
+          <button class="dpad-btn left" data-dir="left" aria-label="왼쪽">◀</button>
+          <button class="dpad-btn center" data-dir="home" aria-label="중앙 정렬">HOME</button>
+          <button class="dpad-btn right" data-dir="right" aria-label="오른쪽">▶</button>
+          <button class="dpad-btn down" data-dir="down" aria-label="아래로">▼</button>
+        </div>
+
+        <!-- 각도 게이지 -->
+        <div class="angle-meters">
+          <div class="meter-row">
+            <div class="meter-label">
+              <span>좌우 회전 (스텝모터)</span>
+              <strong id="panValue">180°</strong>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill pan-fill" id="panBar" style="width: 50%"></div>
+            </div>
+            <div class="meter-ticks"><span>0°</span><span>180°</span><span>360°</span></div>
+          </div>
+
+          <div class="meter-row">
+            <div class="meter-label">
+              <span>상하 각도 (SG90 서보)</span>
+              <strong id="tiltValue">90°</strong>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill tilt-fill" id="tiltBar" style="width: 50%"></div>
+            </div>
+            <div class="meter-ticks"><span>0°</span><span>90°</span><span>180°</span></div>
+          </div>
+
+          <div class="quick-presets">
+            <button class="preset-btn" data-pan="0">좌측 끝 (0°)</button>
+            <button class="preset-btn" data-pan="180">정면 (180°)</button>
+            <button class="preset-btn" data-pan="360">우측 끝 (360°)</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3중 환경 센서 대시보드 -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>실시간 3중 화재 센서</h2>
+        <span class="mini-tag" id="sensorSyncTag">2초 주기 갱신</span>
+      </div>
+      <div class="sensor-grid">
+        <div class="sensor-card" id="flameCard">
+          <div class="sensor-top">
+            <span class="sensor-icon">🔥</span>
+            <span class="sensor-name">불꽃 감지</span>
+          </div>
+          <div class="sensor-val" id="flameVal">안전</div>
+          <div class="sensor-sub">적외선 파장 센서</div>
+        </div>
+
+        <div class="sensor-card" id="gasCard">
+          <div class="sensor-top">
+            <span class="sensor-icon">💨</span>
+            <span class="sensor-name">가스 / 연기 (MQ-2)</span>
+          </div>
+          <div class="sensor-val"><span id="gasVal">142</span> <small>ppm</small></div>
+          <div class="mini-bar"><div class="mini-bar-fill" id="gasBar" style="width: 18%"></div></div>
+        </div>
+
+        <div class="sensor-card" id="tempCard">
+          <div class="sensor-top">
+            <span class="sensor-icon">🌡️</span>
+            <span class="sensor-name">실내 온도 (DHT11)</span>
+          </div>
+          <div class="sensor-val"><span id="tempVal">24.2</span> <small>°C</small></div>
+          <div class="sensor-sub">임계 기준: 50°C 이상</div>
+        </div>
+
+        <div class="sensor-card" id="humiCard">
+          <div class="sensor-top">
+            <span class="sensor-icon">💧</span>
+            <span class="sensor-name">실내 습도 (DHT11)</span>
+          </div>
+          <div class="sensor-val"><span id="humiVal">48</span> <small>%</small></div>
+          <div class="sensor-sub">적정 실내 환경</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 현장 경보 및 긴급 대응 -->
+    <section class="action-bar">
+      <button class="action-btn secondary" id="muteBuzzerBtn">🔇 부저 끄기</button>
+      <button class="action-btn warning" id="testAlarmBtn">🚨 화재 시뮬레이션</button>
+      <button class="action-btn danger" id="call119Btn">📞 119 신고</button>
+    </section>
+
+    <!-- Supabase 감지 로그 타임라인 -->
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>화재 감지 및 제어 로그</h2>
+          <p class="panel-desc" id="dbStatusText">Supabase 미연동 · 브라우저 로컬 기록 표시 중</p>
+        </div>
+        <button class="text-btn" id="refreshLogsBtn">새로고침</button>
+      </div>
+      <ul class="log-list" id="logList"></ul>
+    </section>
+  </div>
+
+  <!-- 설정 모달 -->
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3>기기 및 Supabase 연동 설정</h3>
+        <button class="icon-btn" id="closeSettingsBtn">✕</button>
+      </div>
+      <form id="settingsForm" class="modal-form">
+        <label>
+          <span>ESP32-CAM 스트리밍 URL</span>
+          <input type="url" id="esp32UrlInput" placeholder="http://172.30.1.77:81/stream" />
+        </label>
+        <label>
+          <span>NodeMCU 제어 서버 URL</span>
+          <input type="url" id="nodemcuUrlInput" placeholder="http://172.30.1.80" />
+        </label>
+        <hr class="divider" />
+        <label>
+          <span>Supabase Project URL</span>
+          <input type="url" id="supabaseUrlInput" placeholder="https://xxxxx.supabase.co" />
+        </label>
+        <label>
+          <span>Supabase Anon Public Key</span>
+          <input type="password" id="supabaseKeyInput" placeholder="eyJhbGciOi..." />
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="action-btn secondary" id="resetSettingsBtn">초기화</button>
+          <button type="submit" class="action-btn primary">저장 및 적용</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 119 신고 확인 모달 -->
+  <div class="modal-backdrop hidden" id="emergencyModal">
+    <div class="modal-sheet small">
+      <h3>🚨 119 긴급 신고</h3>
+      <p class="modal-desc">실제 화재가 확인되었나요? 확인 버튼을 누르면 휴대폰 전화 앱(119)으로 연결됩니다.</p>
+      <div class="modal-actions">
+        <button class="action-btn secondary" id="cancel119Btn">취소</button>
+        <a href="tel:119" class="action-btn danger link-btn">119 전화 걸기</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

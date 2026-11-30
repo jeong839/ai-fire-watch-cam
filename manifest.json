@@ -1,0 +1,17 @@
+{
+  "name": "FireWatch 360 - AI IoT 스마트 화재 감시 홈캠",
+  "short_name": "FireWatch 360",
+  "description": "ESP32-CAM + NodeMCU 360도 회전형 스마트 화재 감시 홈캠 제어 앱",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b0f19",
+  "theme_color": "#0b0f19",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%230b0f19'/%3E%3Ccircle cx='96' cy='96' r='58' fill='%23ef4444' opacity='0.2'/%3E%3Cpath d='M96 42c16 20 34 36 34 62a34 34 0 1 1-68 0c0-13 6-26 14-35 2 10 8 15 14 15-4-14 0-30 6-42z' fill='%23ef4444'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}
