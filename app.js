@@ -13,10 +13,11 @@ const state = {
   config: loadConfig(),
   demoMode: true,
   pan: 180,        // 0 ~ 360도 (전선 꼬임 방지 왕복 제한)
-  tilt: 90,        // 0 ~ 180도
+  tilt: 90,        // 20 ~ 160도 (SG90 안전 가동 범위)
   patrol: false,
   patrolDir: 1,
   alarmActive: false,
+  lastLoggedAlarm: false,
   sensors: {
     flame: false,
     gas: 142,
@@ -224,10 +225,9 @@ function renderLogs(logs) {
 async function sendNodeMcuCommand(path) {
   if (state.demoMode || !state.config.nodemcuUrl) return;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2000);
+  const timer = setTimeout(() => controller.abort(), 2500);
   try {
     await fetch(`${state.config.nodemcuUrl.replace(/\/$/, "")}${path}`, {
-      mode: "no-cors",
       signal: controller.signal,
     });
   } catch {
@@ -237,9 +237,45 @@ async function sendNodeMcuCommand(path) {
   }
 }
 
+async function pollNodeMcuStatus() {
+  if (state.demoMode || !state.config.nodemcuUrl) return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1800);
+  try {
+    const res = await fetch(`${state.config.nodemcuUrl.replace(/\/$/, "")}/status`, {
+      signal: controller.signal,
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    state.sensors = {
+      flame: Boolean(data.flame),
+      gas: Number(data.gas ?? 0),
+      temp: Number(data.temp ?? 0),
+      humi: Number(data.humi ?? 0),
+    };
+    state.alarmActive = Boolean(data.alarm);
+    if (typeof data.pan === "number" && typeof data.tilt === "number") {
+      updateAngles(data.pan, data.tilt, false);
+    }
+    renderSensors();
+
+    if (state.alarmActive && !state.lastLoggedAlarm) {
+      state.lastLoggedAlarm = true;
+      playBeep();
+      addLog("danger", "실제 하드웨어 화재 센서 경보 감지!");
+    } else if (!state.alarmActive) {
+      state.lastLoggedAlarm = false;
+    }
+  } catch {
+    // 오프라인 시 UI 유지
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function updateAngles(pan, tilt, sendHardware = true) {
   state.pan = Math.max(0, Math.min(360, pan));
-  state.tilt = Math.max(0, Math.min(180, tilt));
+  state.tilt = Math.max(20, Math.min(160, tilt));
 
   el.panValue.textContent = `${state.pan}°`;
   el.tiltValue.textContent = `${state.tilt}°`;
@@ -266,6 +302,7 @@ function applyModeUI() {
     el.esp32Stream.src = state.config.esp32Url;
     el.esp32Stream.classList.remove("hidden");
     el.demoCanvas.classList.add("hidden");
+    pollNodeMcuStatus();
   }
 }
 
@@ -279,14 +316,14 @@ function renderSensors() {
   el.gasVal.textContent = Math.round(gas);
   const gasPct = Math.min(100, (gas / 800) * 100);
   el.gasBar.style.width = `${gasPct}%`;
-  el.gasBar.style.background = gas >= 400 ? "#ef4444" : gas >= 260 ? "#f59e0b" : "#22c55e";
-  el.gasCard.classList.toggle("alert", gas >= 400);
+  el.gasBar.style.background = gas >= 450 ? "#ef4444" : gas >= 260 ? "#f59e0b" : "#22c55e";
+  el.gasCard.classList.toggle("alert", gas >= 450);
 
   el.tempVal.textContent = temp.toFixed(1);
   el.tempCard.classList.toggle("alert", temp >= 50);
   el.humiVal.textContent = Math.round(humi);
 
-  if (state.alarmActive || flame || gas >= 400 || temp >= 50) {
+  if (state.alarmActive || flame || gas >= 450 || temp >= 50) {
     el.statusBanner.className = "status-banner danger";
     el.statusBadge.textContent = "🚨 화재 경보 발생!";
     el.statusText.textContent = "화재 지점 조준 고정 · 현장 부저 및 빨간 LED 작동 중";
@@ -340,7 +377,10 @@ function triggerFireSimulation() {
 
 function muteAlarm() {
   state.alarmActive = false;
-  state.sensors = { flame: false, gas: 145, temp: 24.4, humi: 48 };
+  state.lastLoggedAlarm = false;
+  if (state.demoMode) {
+    state.sensors = { flame: false, gas: 145, temp: 24.4, humi: 48 };
+  }
   renderSensors();
   sendNodeMcuCommand("/buzzer?off=1");
   addLog("info", "사용자가 현장 부저 경보를 해제함");
@@ -357,11 +397,9 @@ function startDemoCanvas() {
     const w = el.demoCanvas.width;
     const h = el.demoCanvas.height;
 
-    // 배경 방 스캔 느낌
     ctx.fillStyle = "#080d18";
     ctx.fillRect(0, 0, w, h);
 
-    // 카메라 Pan 각도에 따라 이동하는 원근 그리드
     const shiftX = ((state.pan - 180) / 180) * 120;
     const shiftY = ((state.tilt - 90) / 90) * 50;
 
@@ -380,7 +418,6 @@ function startDemoCanvas() {
       ctx.stroke();
     }
 
-    // 간이 세트장(방 안 가구/상자 실루엣)
     const boxX = w * 0.5 - shiftX;
     const boxY = h * 0.58 - shiftY;
     ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
@@ -389,7 +426,6 @@ function startDemoCanvas() {
     ctx.font = "12px sans-serif";
     ctx.fillText("MINI ROOM SET (ZONE A)", boxX - 72, boxY - 48);
 
-    // 화재 시뮬레이션 시 바운딩 박스 + 화염 글로우
     if (state.alarmActive) {
       const pulse = 0.5 + 0.5 * Math.sin(tick * 0.2);
       const grad = ctx.createRadialGradient(boxX, boxY, 8, boxX, boxY, 72);
@@ -411,7 +447,6 @@ function startDemoCanvas() {
       ctx.fillText("FIRE 97.4%", boxX - 42, boxY - 58);
     }
 
-    // 중앙 조준선
     ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -458,7 +493,7 @@ el.patrolToggle.addEventListener("change", () => {
 el.modeToggleBtn.addEventListener("click", () => {
   state.demoMode = !state.demoMode;
   applyModeUI();
-  showToast(state.demoMode ? "데모 모드로 전환됨" : "실제 ESP32-CAM 스트리밍 연결 시도");
+  showToast(state.demoMode ? "데모 모드로 전환됨" : "실제 ESP32-CAM & NodeMCU 연동 모드");
 });
 
 el.testAlarmBtn.addEventListener("click", triggerFireSimulation);
@@ -507,11 +542,11 @@ el.refreshLogsBtn.addEventListener("click", () => {
   showToast("로그를 새로고침했습니다");
 });
 
-// 주기적 업데이트 (시계, 자동 순찰, 데모 센서 미세 변동)
+// 주기적 업데이트
 setInterval(() => {
   el.hudTime.textContent = new Date().toLocaleTimeString("ko-KR", { hour12: false });
 
-  if (state.patrol && !state.alarmActive) {
+  if (state.demoMode && state.patrol && !state.alarmActive) {
     let nextPan = state.pan + state.patrolDir * 15;
     if (nextPan >= 360) {
       nextPan = 360;
@@ -525,10 +560,14 @@ setInterval(() => {
 }, 1000);
 
 setInterval(() => {
-  if (state.demoMode && !state.alarmActive) {
-    state.sensors.gas = Math.max(110, Math.min(180, state.sensors.gas + (Math.random() * 10 - 5)));
-    state.sensors.temp = Math.max(22.5, Math.min(26.5, state.sensors.temp + (Math.random() * 0.4 - 0.2)));
-    renderSensors();
+  if (state.demoMode) {
+    if (!state.alarmActive) {
+      state.sensors.gas = Math.max(110, Math.min(180, state.sensors.gas + (Math.random() * 10 - 5)));
+      state.sensors.temp = Math.max(22.5, Math.min(26.5, state.sensors.temp + (Math.random() * 0.4 - 0.2)));
+      renderSensors();
+    }
+  } else {
+    pollNodeMcuStatus();
   }
 }, 2000);
 

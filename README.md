@@ -1,35 +1,43 @@
-# 🔥 FireWatch 360 — AI IoT 회전형 스마트 화재 감시 홈캠 앱
+# 🔥 FireWatch 360 — AI IoT 회전형 스마트 화재 감시 홈캠 앱 & 펌웨어
 
-공학 캡스톤디자인 졸업작품(**ESP32-CAM + NodeMCU V3 + 다중 화재 센서 + 회전 모터**)을 스마트폰에서 제어하고, **Supabase**에 화재 감지 로그를 기록하는 모바일 웹앱(PWA)입니다.
+공학 캡스톤디자인 졸업작품(**ESP32-CAM + NodeMCU V3 + 다중 화재 센서 + 글루건 3단 적층 팬-틸트 모터**)을 스마트폰에서 제어하고, **Supabase**에 화재 감지 로그를 기록하는 모바일 웹앱(PWA) 및 NodeMCU 통합 펌웨어 저장소입니다.
 
 ---
 
-## ✨ 주요 기능
-1. **실시간 카메라 뷰어**: `ESP32-CAM` 스트리밍(`http://172.30.1.77:81/stream`) 표시 + 기기 연결 전 **데모 시뮬레이션 모드** 지원
-2. **360° Pan / 180° Tilt 방향 제어**: 전선 꼬임 방지를 위한 `0°~360°` 왕복 제한, 원형 방향 패드, 자동 순찰 토글
-3. **3중 화재 센서 대시보드**: 불꽃 감지, `MQ-2` 가스/연기(ppm), `DHT11` 온도/습도 실시간 표시
-4. **현장 경보 & 긴급 대응**: 현장 부저 끄기, 화재 시뮬레이션 테스트, 119 긴급 신고 버튼
-5. **Supabase 실시간 로그 기록**: 화재/주의/제어 이벤트를 `fire_logs` 테이블에 자동 저장
+## 🔌 확정 하드웨어 핀맵 (NodeMCU ESP8266)
+| 부품 | NodeMCU 핀 | 비고 |
+| :--- | :--- | :--- |
+| **28BYJ-48 스텝모터 (ULN2003)** | `D0`, `D6`, `D7`, `D8` | 좌우 360° 회전 (0°~360° 왕복 제한) |
+| **SG90 서보모터 (상하 틸트)** | `D4` | 90도 눕혀서 스텝모터 축 위 글루건 직결 |
+| **불꽃 감지 센서 (DO)** | `D1` | 적외선 화염 감지 |
+| **DHT11 온습도 센서 (S)** | `D2` | 실시간 온도/습도 계측 |
+| **디지털 부저 (IN)** | `D5` | 화재 감지 시 현장 경보음 |
+| **MQ-2 가스/연기 센서 (AO)** | `A0` | 아날로그 가스 농도 측정 |
+| **HW-479 빨간불 (R, 선택)** | `D3` | 화재 경보 빨간 LED 표시 |
+
+> ⚠️ **전류 보호 규칙**: USB 전원 구동 시 스텝모터와 서보모터를 동시에 움직이면 보드가 재부팅될 수 있어, 펌웨어(`firmware/nodemcu_firewatch/nodemcu_firewatch.ino`)에서 **반드시 한 번에 한 모터만 구동**하도록 분리해 두었습니다.
 
 ---
 
 ## 🚀 1분 만에 내 스마트폰 앱 주소 만들기 (GitHub Pages)
-1. 이 GitHub 저장소 상단 메뉴 **`Settings`** 클릭
-2. 왼쪽 메뉴 **`Pages`** 클릭
-3. **Branch**를 **`main`** / **`/ (root)`**로 선택하고 **`Save`** 클릭
-4. 1분 뒤 상단에 생성되는 주소(`https://jeong839.github.io/ai-fire-watch-cam/`)로 스마트폰에서 접속 → **홈 화면에 추가**하면 앱처럼 실행됩니다!
+1. 이 GitHub 저장소 상단 메뉴 **`Settings`** → 왼쪽 **`Pages`** 클릭
+2. **Branch**를 **`main`** / **`/ (root)`**로 선택 후 **`Save`** 클릭
+3. 생성된 주소(`https://jeong839.github.io/ai-fire-watch-cam/`)로 접속 → 스마트폰 **홈 화면에 추가**
 
 ---
 
 ## 🗄️ Supabase 연동 방법 (3단계)
 1. [Supabase](https://supabase.com)에서 새 프로젝트 생성
-2. 왼쪽 **`SQL Editor`** → **`New query`**에 이 저장소의 `supabase/schema.sql` 내용을 붙여넣고 **`Run`** 클릭
-3. **`Project Settings` → `API`**에서 **Project URL**과 **anon public key**를 복사해, 앱 오른쪽 위 **`⚙️ 설정`**에 입력하고 저장!
+2. 왼쪽 **`SQL Editor`** → **`New query`**에 `supabase/schema.sql` 내용을 붙여넣고 **`Run`** 클릭
+3. **`Project Settings` → `API`**에서 **Project URL**과 **anon public key**를 복사해 앱 오른쪽 위 **`⚙️ 설정`**에 입력 후 저장
 
 ---
 
-## 📡 NodeMCU HTTP 제어 API 규격 (하드웨어 연동 시)
-앱에서 버튼을 누르면 설정된 NodeMCU IP로 아래 요청을 보냅니다:
-- 방향 이동: `GET /move?pan={0~360}&tilt={0~180}`
-- 자동 순찰: `GET /patrol?on=1` 또는 `/patrol?on=0`
-- 부저 끄기: `GET /buzzer?off=1`
+## 📡 NodeMCU 펌웨어 및 HTTP API
+* 펌웨어 파일: `firmware/nodemcu_firewatch/nodemcu_firewatch.ino`
+* `WIFI_SSID`, `WIFI_PASS`만 본인 **2.4GHz Wi-Fi**로 수정해 업로드하세요.
+* 제공 API (CORS 허용):
+  * `GET /status` — 실시간 불꽃·가스·온습도·각도 JSON 반환
+  * `GET /move?pan={0~360}&tilt={20~160}` — 좌우·상하 순차 이동
+  * `GET /patrol?on=1|0` — 0°↔360° 자동 순찰 제어
+  * `GET /buzzer?off=1` — 현장 부저 및 빨간 LED 해제
